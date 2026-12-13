@@ -490,6 +490,421 @@ void printStats(const GameStats* stats) {
 	cout << "==============================" << endl;
 }
 
+bool matchesPattern(const char candidate[], const HangmanGame* game) {
+	int len = strlen((*game).secretWord);
+	if ((int)strlen(candidate) != len) {
+		return false;
+	}
+
+	for (int i = 0; i < len; i++) {
+		char revealed = (*game).displayWord[i];
+		if (revealed != '_') {
+			if (candidate[i] != revealed) {
+				return false;
+			}
+		}
+		else {
+			int idx = candidate[i] - 'A';
+			if (idx >= 0 and idx < 26 and (*game).guessedLetters[idx]) {
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+char chooseNormalComputerLetter(const WordBank* bank, const HangmanGame* game, int* possibleCountOut) {
+	bool possible[MAX_WORDS];
+	int possibleCount = 0;
+
+	for (int i = 0; i < (*bank).count; i++) {
+		if (matchesPattern((*bank).entries[i].word, game)) {
+			possible[i] = true;
+			possibleCount++;
+		}
+		else {
+			possible[i] = false;
+		}
+	}
+
+	*possibleCountOut = possibleCount;
+
+	int wordCounts[26];
+	for (int i = 0; i < 26; i++) {
+		wordCounts[i] = 0;
+	}
+
+	if (possibleCount > 0) {
+		int wordLen = strlen((*game).secretWord);
+
+		for (int i = 0; i < (*bank).count; i++) {
+			if (!possible[i]) {
+				continue;
+			}
+
+			bool seenInWord[26];
+			for (int k = 0; k < 26; k++) {
+				seenInWord[k] = false;
+			}
+
+			for (int pos = 0; pos < wordLen; pos++) {
+				char ch = (*bank).entries[i].word[pos];
+				int idx = ch - 'A';
+				if (idx >= 0 and idx < 26 and !(*game).guessedLetters[idx] and !seenInWord[idx]) {
+					wordCounts[idx]++;
+					seenInWord[idx] = true;
+				}
+			}
+		}
+
+		int bestIdx = -1;
+		int bestCount = -1;
+		for (int i = 0; i < 26; i++) {
+			if (!(*game).guessedLetters[i] and wordCounts[i] > bestCount) {
+				bestCount = wordCounts[i];
+				bestIdx = i;
+			}
+		}
+
+		if (bestIdx != -1 and bestCount > 0) {
+			return (char)('A' + bestIdx);
+		}
+	}
+
+	char fallbackOrder[] = "ETAOINSHRDLCUMWFGYPBVKJXQZ";
+	for (int i = 0; i < 26; i++) {
+		int idx = fallbackOrder[i] - 'A';
+		if (!(*game).guessedLetters[idx]) {
+			return fallbackOrder[i];
+		}
+	}
+
+	return 'E';
+}
+
+void runNormalComputerGuesser(const WordBank* bank) {
+	cout << endl << "--- Computer Guesser (Normal Mode) ---" << endl;
+	cout << "1. Pick a random word from words.txt" << endl;
+	cout << "2. Type your own secret word for the computer to guess" << endl;
+	cout << "Choose option: ";
+
+	int subChoice = 1;
+	cin >> subChoice;
+	if (cin.fail()) {
+		cin.clear();
+		cin.ignore(numeric_limits<streamsize>::max(), '\n');
+		subChoice = 1;
+	}
+
+	char targetWord[MAX_LEN] = "";
+	if (subChoice == 2) {
+		while (true) {
+			cout << "Enter a word for the computer to guess (letters only): ";
+			cin >> targetWord;
+
+			int len = strlen(targetWord);
+			bool valid = (len > 0 and len < MAX_LEN);
+			for (int i = 0; i < len; i++) {
+				if (!IsItAlphaChar(targetWord[i])) {
+					valid = false;
+					break;
+				}
+				targetWord[i] = toUpperChar(targetWord[i]);
+			}
+
+			if (valid) {
+				break;
+			}
+			cout << "Word must contain letters only." << endl;
+		}
+	}
+	else {
+		int idx = rand() % (*bank).count;
+		strcpy(targetWord, (*bank).entries[idx].word);
+		cout << "Computer will guess a word from category: " << (*bank).entries[idx].category << endl;
+	}
+
+	HangmanGame aiGame;
+	initializeGame(&aiGame, targetWord);
+
+	int turn = 1;
+	while (aiGame.wrongCount < 6 and !wordIsRevealed(&aiGame)) {
+		int possibleLeft = 0;
+		char guess = chooseNormalComputerLetter(bank, &aiGame, &possibleLeft);
+
+		cout << endl << "Turn " << turn << " | Possible words left: " << possibleLeft << endl;
+		cout << "Word: " << aiGame.displayWord << " | Computer guesses: " << guess << endl;
+
+		int idx = guess - 'A';
+		aiGame.guessedLetters[idx] = true;
+
+		bool found = false;
+		int len = strlen(aiGame.secretWord);
+		for (int i = 0; i < len; i++) {
+			if (aiGame.secretWord[i] == guess) {
+				aiGame.displayWord[i] = guess;
+				found = true;
+			}
+		}
+
+		if (!found) {
+			aiGame.wrongCount++;
+			cout << "-> Miss! (" << aiGame.wrongCount << "/6 wrong)" << endl;
+		}
+		else {
+			cout << "-> Hit!" << endl;
+		}
+
+		turn++;
+	}
+
+	printHangman(aiGame.wrongCount);
+	if (wordIsRevealed(&aiGame)) {
+		cout << "Computer WON! Guessed " << aiGame.secretWord << " with " << aiGame.wrongCount << " wrong guesses." << endl;
+	}
+	else {
+		cout << "Computer LOST! The word was " << aiGame.secretWord << "." << endl;
+	}
+}
+
+char chooseAdvancedComputerLetter(const WordBank* bank, const HangmanGame* game, int* possibleCountOut) {
+	bool possible[MAX_WORDS];
+	int possibleCount = 0;
+
+	for (int i = 0; i < (*bank).count; i++) {
+		if (matchesPattern((*bank).entries[i].word, game)) {
+			possible[i] = true;
+			possibleCount++;
+		}
+		else {
+			possible[i] = false;
+		}
+	}
+
+	*possibleCountOut = possibleCount;
+
+	int positionScores[26];
+	int slotCoverage[26][MAX_LEN];
+	for (int i = 0; i < 26; i++) {
+		positionScores[i] = 0;
+		for (int p = 0; p < MAX_LEN; p++) {
+			slotCoverage[i][p] = 0;
+		}
+	}
+
+	if (possibleCount > 0) {
+		int wordLen = strlen((*game).secretWord);
+
+		for (int i = 0; i < (*bank).count; i++) {
+			if (!possible[i]) {
+				continue;
+			}
+
+			for (int pos = 0; pos < wordLen; pos++) {
+				if ((*game).displayWord[pos] != '_') {
+					continue;
+				}
+
+				char ch = (*bank).entries[i].word[pos];
+				int idx = ch - 'A';
+				if (idx >= 0 and idx < 26 and !(*game).guessedLetters[idx]) {
+					positionScores[idx] += 2;
+					if (slotCoverage[idx][pos] == 0) {
+						positionScores[idx] += 1;
+						slotCoverage[idx][pos] = 1;
+					}
+				}
+			}
+		}
+
+		int bestIdx = -1;
+		int bestScore = -1;
+		for (int i = 0; i < 26; i++) {
+			if (!(*game).guessedLetters[i] and positionScores[i] > bestScore) {
+				bestScore = positionScores[i];
+				bestIdx = i;
+			}
+		}
+
+		if (bestIdx != -1 and bestScore > 0) {
+			return (char)('A' + bestIdx);
+		}
+	}
+
+	char fallbackOrder[] = "ETAOINSHRDLCUMWFGYPBVKJXQZ";
+	for (int i = 0; i < 26; i++) {
+		int idx = fallbackOrder[i] - 'A';
+		if (!(*game).guessedLetters[idx]) {
+			return fallbackOrder[i];
+		}
+	}
+
+	return 'E';
+}
+
+void runAdvancedBenchmark(const WordBank* bank) {
+	int advTotalWrong = 0;
+	int advWins = 0;
+	int normTotalWrong = 0;
+	int normWins = 0;
+
+	for (int w = 0; w < (*bank).count; w++) {
+		HangmanGame advGame;
+		initializeGame(&advGame, (*bank).entries[w].word);
+
+		while (advGame.wrongCount < 6 and !wordIsRevealed(&advGame)) {
+			int possibleLeft = 0;
+			char guess = chooseAdvancedComputerLetter(bank, &advGame, &possibleLeft);
+			int idx = guess - 'A';
+			advGame.guessedLetters[idx] = true;
+
+			bool found = false;
+			int len = strlen(advGame.secretWord);
+			for (int i = 0; i < len; i++) {
+				if (advGame.secretWord[i] == guess) {
+					advGame.displayWord[i] = guess;
+					found = true;
+				}
+			}
+			if (!found) {
+				advGame.wrongCount++;
+			}
+		}
+
+		advTotalWrong += advGame.wrongCount;
+		if (wordIsRevealed(&advGame)) {
+			advWins++;
+		}
+
+		HangmanGame normGame;
+		initializeGame(&normGame, (*bank).entries[w].word);
+
+		while (normGame.wrongCount < 6 and !wordIsRevealed(&normGame)) {
+			int possibleLeft = 0;
+			char guess = chooseNormalComputerLetter(bank, &normGame, &possibleLeft);
+			int idx = guess - 'A';
+			normGame.guessedLetters[idx] = true;
+
+			bool found = false;
+			int len = strlen(normGame.secretWord);
+			for (int i = 0; i < len; i++) {
+				if (normGame.secretWord[i] == guess) {
+					normGame.displayWord[i] = guess;
+					found = true;
+				}
+			}
+			if (!found) {
+				normGame.wrongCount++;
+			}
+		}
+
+		normTotalWrong += normGame.wrongCount;
+		if (wordIsRevealed(&normGame)) {
+			normWins++;
+		}
+	}
+
+	double advAvgWrong = (double)advTotalWrong / (*bank).count;
+	double normAvgWrong = (double)normTotalWrong / (*bank).count;
+
+	cout << endl << "=== Computer Guesser Benchmark (" << (*bank).count << " words) ===" << endl;
+	cout << "Advanced (Positional) : Solved " << advWins << "/" << (*bank).count
+		<< " | Avg wrong guesses: " << advAvgWrong << endl;
+	cout << "Normal (Frequency)    : Solved " << normWins << "/" << (*bank).count
+		<< " | Avg wrong guesses: " << normAvgWrong << endl;
+}
+
+void runAdvancedComputerGuesser(const WordBank* bank) {
+	cout << endl << "--- Computer Guesser (Advanced Mode) ---" << endl;
+	cout << "1. Pick a random word from words.txt" << endl;
+	cout << "2. Type your own secret word for the computer to guess" << endl;
+	cout << "3. Benchmark average wrong guesses over whole word list" << endl;
+	cout << "Choose option: ";
+
+	int subChoice = 1;
+	cin >> subChoice;
+	if (cin.fail()) {
+		cin.clear();
+		cin.ignore(numeric_limits<streamsize>::max(), '\n');
+		subChoice = 1;
+	}
+
+	if (subChoice == 3) {
+		runAdvancedBenchmark(bank);
+		return;
+	}
+
+	char targetWord[MAX_LEN] = "";
+	if (subChoice == 2) {
+		while (true) {
+			cout << "Enter a word for the computer to guess (letters only): ";
+			cin >> targetWord;
+
+			int len = strlen(targetWord);
+			bool valid = (len > 0 and len < MAX_LEN);
+			for (int i = 0; i < len; i++) {
+				if (!IsItAlphaChar(targetWord[i])) {
+					valid = false;
+					break;
+				}
+				targetWord[i] = toUpperChar(targetWord[i]);
+			}
+
+			if (valid) {
+				break;
+			}
+			cout << "Word must contain letters only." << endl;
+		}
+	}
+	else {
+		int idx = rand() % (*bank).count;
+		strcpy(targetWord, (*bank).entries[idx].word);
+		cout << "Computer will guess a word from category: " << (*bank).entries[idx].category << endl;
+	}
+
+	HangmanGame aiGame;
+	initializeGame(&aiGame, targetWord);
+
+	int turn = 1;
+	while (aiGame.wrongCount < 6 and !wordIsRevealed(&aiGame)) {
+		int possibleLeft = 0;
+		char guess = chooseAdvancedComputerLetter(bank, &aiGame, &possibleLeft);
+
+		cout << endl << "Turn " << turn << " | Possible words left: " << possibleLeft << endl;
+		cout << "Word: " << aiGame.displayWord << " | Computer guesses: " << guess << endl;
+
+		int idx = guess - 'A';
+		aiGame.guessedLetters[idx] = true;
+
+		bool found = false;
+		int len = strlen(aiGame.secretWord);
+		for (int i = 0; i < len; i++) {
+			if (aiGame.secretWord[i] == guess) {
+				aiGame.displayWord[i] = guess;
+				found = true;
+			}
+		}
+
+		if (!found) {
+			aiGame.wrongCount++;
+			cout << "-> Miss! (" << aiGame.wrongCount << "/6 wrong)" << endl;
+		}
+		else {
+			cout << "-> Hit!" << endl;
+		}
+
+		turn++;
+	}
+
+	printHangman(aiGame.wrongCount);
+	if (wordIsRevealed(&aiGame)) {
+		cout << "Advanced Computer WON! Guessed " << aiGame.secretWord << " with " << aiGame.wrongCount << " wrong guesses." << endl;
+	}
+	else {
+		cout << "Advanced Computer LOST! The word was " << aiGame.secretWord << "." << endl;
+	}
+}
 
 int main() {
 	WordBank bank;
@@ -516,6 +931,7 @@ int main() {
 	cout << endl << "1. Single Player" << endl;
 	cout << "2. Two Players" << endl;
 	cout << "3. View Statistics & High Scores" << endl;
+	cout << "4. Computer Guesser" << endl;
 	cout << "Select mode: ";
 
 	int modeChoice = 1;
@@ -528,6 +944,27 @@ int main() {
 
 	if (modeChoice == 3) {
 		printStats(&stats);
+		return 0;
+	}
+	else if (modeChoice == 4) {
+		cout << endl << "1. Normal Computer Guesser" << endl;
+		cout << "2. Advanced Computer Guesser (Positional + Benchmark)" << endl;
+		cout << "Choose computer level: ";
+
+		int aiChoice = 1;
+		cin >> aiChoice;
+		if (cin.fail()) {
+			cin.clear();
+			cin.ignore(numeric_limits<streamsize>::max(), '\n');
+			aiChoice = 1;
+		}
+
+		if (aiChoice == 2) {
+			runAdvancedComputerGuesser(&bank);
+		}
+		else {
+			runNormalComputerGuesser(&bank);
+		}
 		return 0;
 	}
 	else if (modeChoice == 2) {
