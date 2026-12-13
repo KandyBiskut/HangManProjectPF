@@ -324,6 +324,173 @@ void setTwoPlayerGame(HangmanGame* game, char categoryOut[]) {
 	initializeGame(game, tempWord);
 }
 
+struct GameStats {
+	int gamesPlayed;
+	int wins;
+	int currentStreak;
+	int bestStreak;
+	char topNames[5][5];
+	int topScores[5];
+};
+
+void initStats(GameStats* stats) {
+	(*stats).gamesPlayed = 0;
+	(*stats).wins = 0;
+	(*stats).currentStreak = 0;
+	(*stats).bestStreak = 0;
+
+	for (int i = 0; i < 5; i++) {
+		strcpy((*stats).topNames[i], "----");
+		(*stats).topScores[i] = 0;
+	}
+}
+
+void loadStats(GameStats* stats, const char* filename) {
+	initStats(stats);
+
+	ifstream fin(filename);
+	if (!fin) {
+		return;
+	}
+
+	fin >> (*stats).gamesPlayed;
+	fin >> (*stats).wins;
+	fin >> (*stats).currentStreak;
+	fin >> (*stats).bestStreak;
+
+	if (fin.fail()) {
+		initStats(stats);
+		fin.close();
+		return;
+	}
+
+	for (int i = 0; i < 5; i++) {
+		char tempName[20] = "";
+		int tempScore = 0;
+		fin >> tempName >> tempScore;
+
+		if (fin.fail()) {
+			break;
+		}
+
+		for (int j = 0; j < 4; j++) {
+			if (tempName[j] != '\0') {
+				(*stats).topNames[i][j] = tempName[j];
+			}
+			else {
+				(*stats).topNames[i][j] = '-';
+			}
+		}
+		(*stats).topNames[i][4] = '\0';
+		(*stats).topScores[i] = tempScore;
+	}
+
+	fin.close();
+}
+
+void saveStats(const GameStats* stats, const char* filename) {
+	ofstream fout(filename);
+	if (!fout) {
+		cout << "Warning: Could not save statistics to " << filename << endl;
+		return;
+	}
+
+	fout << (*stats).gamesPlayed << " "
+		<< (*stats).wins << " "
+		<< (*stats).currentStreak << " "
+		<< (*stats).bestStreak << endl;
+
+	for (int i = 0; i < 5; i++) {
+		fout << (*stats).topNames[i] << " " << (*stats).topScores[i] << endl;
+	}
+
+	fout.close();
+}
+
+void recordGameResult(GameStats* stats, bool won, int wordLength, int wrongGuessesLeft) {
+	(*stats).gamesPlayed++;
+
+	if (!won) {
+		(*stats).currentStreak = 0;
+		return;
+	}
+
+	(*stats).wins++;
+	(*stats).currentStreak++;
+	if ((*stats).currentStreak > (*stats).bestStreak) {
+		(*stats).bestStreak = (*stats).currentStreak;
+	}
+
+	int score = (10 * wordLength) + (20 * wrongGuessesLeft);
+	cout << "Round Score: " << score << endl;
+
+	int insertPos = -1;
+	for (int i = 0; i < 5; i++) {
+		if (score > (*stats).topScores[i]) {
+			insertPos = i;
+			break;
+		}
+	}
+
+	if (insertPos != -1) {
+		char tagInput[50] = "";
+		char cleanTag[5] = "AAAA";
+
+		cout << "NEW TOP-5 HIGH SCORE! (#" << (insertPos + 1) << ")" << endl;
+		while (true) {
+			cout << "Enter a 4-letter name (letters only): ";
+			cin >> tagInput;
+
+			if (strlen(tagInput) != 4) {
+				cout << "Name must be exactly 4 letters." << endl;
+				continue;
+			}
+
+			bool validTag = true;
+			for (int i = 0; i < 4; i++) {
+				if (!IsItAlphaChar(tagInput[i])) {
+					validTag = false;
+					break;
+				}
+				cleanTag[i] = toUpperChar(tagInput[i]);
+			}
+			cleanTag[4] = '\0';
+
+			if (!validTag) {
+				cout << "Name must contain letters only." << endl;
+				continue;
+			}
+
+			break;
+		}
+
+		for (int i = 4; i > insertPos; i--) {
+			(*stats).topScores[i] = (*stats).topScores[i - 1];
+			strcpy((*stats).topNames[i], (*stats).topNames[i - 1]);
+		}
+
+		(*stats).topScores[insertPos] = score;
+		strcpy((*stats).topNames[insertPos], cleanTag);
+	}
+}
+
+void printStats(const GameStats* stats) {
+	cout << endl << "==============================" << endl;
+	cout << "     STATISTICS & TOP 5       " << endl;
+	cout << "==============================" << endl;
+	cout << "Games Played   : " << (*stats).gamesPlayed << endl;
+	cout << "Wins           : " << (*stats).wins << endl;
+	cout << "Current Streak : " << (*stats).currentStreak << endl;
+	cout << "Best Streak    : " << (*stats).bestStreak << endl;
+	cout << "------------------------------" << endl;
+	cout << "Rank   Name   Score" << endl;
+	for (int i = 0; i < 5; i++) {
+		cout << " #" << (i + 1) << "    " << (*stats).topNames[i] << "    " << (*stats).topScores[i] << endl;
+	}
+	cout << "==============================" << endl;
+}
+
+
 int main() {
 	WordBank bank;
 
@@ -338,6 +505,9 @@ int main() {
 		return 1;
 	}
 
+	GameStats stats;
+	loadStats(&stats, "stats.txt");
+
 	srand((unsigned int)time(0));
 
 	HangmanGame game;
@@ -345,6 +515,7 @@ int main() {
 
 	cout << endl << "1. Single Player" << endl;
 	cout << "2. Two Players" << endl;
+	cout << "3. View Statistics & High Scores" << endl;
 	cout << "Select mode: ";
 
 	int modeChoice = 1;
@@ -355,7 +526,11 @@ int main() {
 		modeChoice = 1;
 	}
 
-	if (modeChoice == 2) {
+	if (modeChoice == 3) {
+		printStats(&stats);
+		return 0;
+	}
+	else if (modeChoice == 2) {
 		setTwoPlayerGame(&game, activeCategory);
 	}
 	else {
@@ -417,12 +592,19 @@ int main() {
 	cout << endl << "Word: " << game.displayWord << endl;
 	game.isGameOver = true;
 
-	if (wordIsRevealed(&game)) {
+	bool won = wordIsRevealed(&game);
+	if (won) {
 		cout << "Congratulations! You won. The word was " << game.secretWord << "." << endl;
 	}
 	else {
 		cout << "You lost. The word was " << game.secretWord << "." << endl;
 	}
+
+	int wordLength = strlen(game.secretWord);
+	int wrongGuessesLeft = 6 - game.wrongCount;
+	recordGameResult(&stats, won, wordLength, wrongGuessesLeft);
+	saveStats(&stats, "stats.txt");
+	printStats(&stats);
 
 	return 0;
 }
