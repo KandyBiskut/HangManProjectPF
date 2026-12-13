@@ -906,6 +906,116 @@ void runAdvancedComputerGuesser(const WordBank* bank) {
 	}
 }
 
+int selectTimedSubMode() {
+	cout << endl << "--- Timed Mode (Letter Guessing Only) ---" << endl;
+	cout << "1. Normal Timed (15 seconds per guess)" << endl;
+	cout << "2. Blitz Mode (7 seconds per guess)" << endl;
+	cout << "Choose speed: ";
+
+	int timerChoice = 1;
+	cin >> timerChoice;
+	if (cin.fail()) {
+		cin.clear();
+		cin.ignore(numeric_limits<streamsize>::max(), '\n');
+		timerChoice = 1;
+	}
+
+	if (timerChoice == 2) {
+		cout << "Blitz Mode active: 7 seconds per letter!" << endl;
+		return 7;
+	}
+
+	cout << "Normal Timed active: 15 seconds per letter!" << endl;
+	return 15;
+}
+
+bool guessWholeWord(HangmanGame* game) {
+	char guess[MAX_LEN];
+	cout << "Enter the whole word: ";
+	cin >> guess;
+
+	int length = strlen(guess);
+	for (int i = 0; i < length; i++) {
+		guess[i] = toUpperChar(guess[i]);
+	}
+	guess[length] = '\0';
+
+	if (strcmp(guess, (*game).secretWord) == 0) {
+		strcpy((*game).displayWord, (*game).secretWord);
+		return true;
+	}
+
+	(*game).wrongCount++;
+	if ((*game).wrongCount > 6) {
+		(*game).wrongCount = 6;
+	}
+	cout << "Wrong whole-word guess. You lose one wrong-guess penalty." << endl;
+	return false;
+}
+
+void guessLetter(HangmanGame* game, int timeLimit) {
+	if (timeLimit > 0) {
+		cout << "[Timer: " << timeLimit << "s] ";
+	}
+
+	time_t startTime = time(0);
+	char input[100];
+	cout << "Guess a letter: ";
+	cin >> input;
+	time_t endTime = time(0);
+
+	int elapsed = (int)difftime(endTime, startTime);
+	if (timeLimit > 0 and elapsed > timeLimit) {
+		(*game).wrongCount++;
+		if ((*game).wrongCount > 6) {
+			(*game).wrongCount = 6;
+		}
+		cout << "TIME'S UP! (" << elapsed << "s / " << timeLimit << "s). Counts as 1 wrong guess." << endl;
+		return;
+	}
+
+	if (strlen(input) != 1 or !IsItAlphaChar(input[0])) {
+		cout << "Please enter exactly one letter." << endl;
+		return;
+	}
+
+	char letter = toUpperChar(input[0]);
+	int index = letter - 'A';
+
+	if ((*game).guessedLetters[index]) {
+		cout << "You already guessed " << letter << "." << endl;
+		return;
+	}
+
+	(*game).guessedLetters[index] = true;
+	bool found = false;
+
+	int length = strlen((*game).secretWord);
+	for (int i = 0; i < length; i++) {
+		if ((*game).secretWord[i] == letter) {
+			(*game).displayWord[i] = letter;
+			found = true;
+		}
+	}
+
+	if (!found) {
+		for (int i = 0; i < 26; i++) {
+			if ((*game).wrongLetters[i] == '\0') {
+				(*game).wrongLetters[i] = letter;
+				break;
+			}
+		}
+		(*game).wrongCount++;
+		if ((*game).wrongCount > 6) {
+			(*game).wrongCount = 6;
+		}
+		cout << "Wrong guess." << endl;
+	}
+	else {
+		cout << "Good guess." << endl;
+	}
+}
+
 int main() {
 	WordBank bank;
 
@@ -927,11 +1037,13 @@ int main() {
 
 	HangmanGame game;
 	char activeCategory[MAX_LEN] = "";
+	int timeLimit = 0;
 
 	cout << endl << "1. Single Player" << endl;
 	cout << "2. Two Players" << endl;
 	cout << "3. View Statistics & High Scores" << endl;
 	cout << "4. Computer Guesser" << endl;
+	cout << "5. Timed Mode (Normal / Blitz)" << endl;
 	cout << "Select mode: ";
 
 	int modeChoice = 1;
@@ -967,6 +1079,12 @@ int main() {
 		}
 		return 0;
 	}
+	else if (modeChoice == 5) {
+		timeLimit = selectTimedSubMode();
+		int selectedIndex = rand() % bank.count;
+		initializeGame(&game, bank.entries[selectedIndex].word);
+		strcpy(activeCategory, bank.entries[selectedIndex].category);
+	}
 	else if (modeChoice == 2) {
 		setTwoPlayerGame(&game, activeCategory);
 	}
@@ -977,7 +1095,12 @@ int main() {
 	}
 
 	cout << endl << "Category: " << activeCategory << endl;
-	cout << "Guess the word, or guess the whole word for a chance to win immediately." << endl;
+	if (timeLimit > 0) {
+		cout << "Timed Mode: Guess one letter at a time before the clock runs out!" << endl;
+	}
+	else {
+		cout << "Guess the word, or guess the whole word for a chance to win immediately." << endl;
+	}
 
 	while (game.wrongCount < 6 and !wordIsRevealed(&game)) {
 		printHangman(game.wrongCount);
@@ -1001,27 +1124,33 @@ int main() {
 			cout << "  (" << game.wrongCount << "/6 wrong)" << endl;
 		}
 
-		cout << endl << "1. Guess a letter" << endl;
-		cout << "2. Guess the whole word" << endl;
-		cout << "Choose 1 or 2: ";
-
-		int choice;
-		cin >> choice;
-		if (cin.fail()) {
-			cin.clear();
-			cin.ignore(numeric_limits<streamsize>::max(), '\n');
-			cout << "Invalid choice. Please enter 1 or 2." << endl;
-			continue;
-		}
-
-		if (choice == 1) {
-			guessLetter(&game);
-		}
-		else if (choice == 2) {
-			guessWholeWord(&game);
+		if (timeLimit > 0) {
+			cout << endl;
+			guessLetter(&game, timeLimit);
 		}
 		else {
-			cout << "Invalid choice. Please enter 1 or 2." << endl;
+			cout << endl << "1. Guess a letter" << endl;
+			cout << "2. Guess the whole word" << endl;
+			cout << "Choose 1 or 2: ";
+
+			int choice;
+			cin >> choice;
+			if (cin.fail()) {
+				cin.clear();
+				cin.ignore(numeric_limits<streamsize>::max(), '\n');
+				cout << "Invalid choice. Please enter 1 or 2." << endl;
+				continue;
+			}
+
+			if (choice == 1) {
+				guessLetter(&game, 0);
+			}
+			else if (choice == 2) {
+				guessWholeWord(&game);
+			}
+			else {
+				cout << "Invalid choice. Please enter 1 or 2." << endl;
+			}
 		}
 	}
 
