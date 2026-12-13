@@ -1,3 +1,4 @@
+#define _CRT_SECURE_NO_WARNINGS
 #include <iostream>
 #include <fstream>
 #include <cstring>
@@ -272,6 +273,57 @@ void printCategorySummary(const WordBank* bank) {
 	cout << "Total valid words: " << (*bank).count << endl;
 }
 
+void setTwoPlayerGame(HangmanGame* game, char categoryOut[]) {
+	categoryOut[0] = '\0';
+	char tempWord[MAX_LEN] = "";
+
+	cout << endl << "--- Two Player Mode ---" << endl;
+
+	while (true) {
+		cout << "Player 1, enter secret word (hidden): \033[8m";
+		cin >> tempWord;
+		cout << "\033[0m";
+
+		int len = strlen(tempWord);
+		cout << "\033[1A\033[2KPlayer 1, enter secret word (hidden): ";
+		for (int i = 0; i < len; i++) {
+			cout << "*";
+		}
+		cout << endl;
+
+		if (len == 0 or len >= MAX_LEN) {
+			cout << "Word should be between 1 and " << MAX_LEN - 1 << " letters." << endl;
+			continue;
+		}
+
+		bool validWord = true;
+		for (int i = 0; i < len; i++) {
+			if (!IsItAlphaChar(tempWord[i])) {
+				validWord = false;
+				break;
+			}
+			tempWord[i] = toUpperChar(tempWord[i]);
+		}
+
+		if (!validWord) {
+			cout << "Word should contain letters only." << endl;
+			continue;
+		}
+
+		break;
+	}
+
+	cin.ignore(numeric_limits<streamsize>::max(), '\n');
+	cout << "Enter optional category (or press Enter for Custom): ";
+	cin.getline(categoryOut, MAX_LEN);
+
+	if (strlen(categoryOut) == 0) {
+		strcpy(categoryOut, "Custom");
+	}
+
+	initializeGame(game, tempWord);
+}
+
 int main() {
 	WordBank bank;
 
@@ -287,17 +339,37 @@ int main() {
 	}
 
 	srand((unsigned int)time(0));
-	int selectedIndex = rand() % bank.count;
 
 	HangmanGame game;
-	initializeGame(&game, bank.entries[selectedIndex].word);
+	char activeCategory[MAX_LEN] = "";
 
-	cout << "\nCategory: " << bank.entries[selectedIndex].category << endl;
+	cout << endl << "1. Single Player" << endl;
+	cout << "2. Two Players" << endl;
+	cout << "Select mode: ";
+
+	int modeChoice = 1;
+	cin >> modeChoice;
+	if (cin.fail()) {
+		cin.clear();
+		cin.ignore(numeric_limits<streamsize>::max(), '\n');
+		modeChoice = 1;
+	}
+
+	if (modeChoice == 2) {
+		setTwoPlayerGame(&game, activeCategory);
+	}
+	else {
+		int selectedIndex = rand() % bank.count;
+		initializeGame(&game, bank.entries[selectedIndex].word);
+		strcpy(activeCategory, bank.entries[selectedIndex].category);
+	}
+
+	cout << endl << "Category: " << activeCategory << endl;
 	cout << "Guess the word, or guess the whole word for a chance to win immediately." << endl;
 
 	while (game.wrongCount < 6 and !wordIsRevealed(&game)) {
 		printHangman(game.wrongCount);
-		cout << "\nWord: " << game.displayWord << endl;
+		cout << endl << "Word: " << game.displayWord << endl;
 
 		if (game.wrongCount > 0) {
 			cout << "Wrong letters: ";
@@ -317,7 +389,7 @@ int main() {
 			cout << "  (" << game.wrongCount << "/6 wrong)" << endl;
 		}
 
-		cout << "\n1. Guess a letter" << endl;
+		cout << endl << "1. Guess a letter" << endl;
 		cout << "2. Guess the whole word" << endl;
 		cout << "Choose 1 or 2: ";
 
@@ -342,7 +414,7 @@ int main() {
 	}
 
 	printHangman(game.wrongCount);
-	cout << "\nWord: " << game.displayWord << endl;
+	cout << endl << "Word: " << game.displayWord << endl;
 	game.isGameOver = true;
 
 	if (wordIsRevealed(&game)) {
